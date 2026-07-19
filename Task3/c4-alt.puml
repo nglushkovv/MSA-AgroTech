@@ -1,0 +1,67 @@
+@startuml Alternative_Solution_C4
+
+title Livestock Management Service — Code Level
+skinparam classAttributeIconSize 0
+hide empty members
+
+package "api" {
+  class AlertController <<RestController>>
+  class CommandController <<RestController>> {
+    +createCommand(request: CommandRequest): Command
+  }
+  class FarmAccessPolicy <<Security>> {
+    +check(farmId: UUID, principal: Jwt): void
+  }
+}
+
+package "messaging" {
+  class FarmEventConsumer <<KafkaListener>> {
+    +consume(record: KafkaRecord): void
+  }
+  class PendingMessagePublisher <<Scheduler>> {
+    +publishBatch(): void
+  }
+  class FarmEventMapper <<Mapper>> {
+    +toDomain(record: KafkaRecord): FarmEvent
+  }
+}
+
+package "application" {
+  class FarmEventHandler <<ApplicationService>> {
+    +handle(event: FarmEvent): void
+  }
+  class EquipmentCommandHandler <<ApplicationService>> {
+    +handle(command: EquipmentCommand): UUID
+  }
+}
+
+package "domain" {
+  class Farm <<AggregateRoot>>
+  class Alert <<Entity>>
+  class EquipmentCommand <<Entity>>
+  interface FarmRepository
+  interface ProcessedEventRepository
+}
+
+package "infrastructure" {
+  class JpaFarmRepository <<Adapter>>
+  class JpaProcessedEventRepository <<Adapter>>
+  class KafkaProducerAdapter <<Adapter>> {
+    +send(topic: String, key: UUID, payload: Object): void
+  }
+}
+
+CommandController --> FarmAccessPolicy
+CommandController --> EquipmentCommandHandler
+FarmEventConsumer --> FarmEventMapper
+FarmEventConsumer --> FarmEventHandler
+FarmEventHandler --> ProcessedEventRepository : prevents duplicates
+FarmEventHandler --> FarmRepository
+EquipmentCommandHandler --> FarmRepository
+Farm --> Alert
+Farm --> EquipmentCommand
+JpaFarmRepository ..|> FarmRepository
+JpaProcessedEventRepository ..|> ProcessedEventRepository
+PendingMessagePublisher --> KafkaProducerAdapter : events and commands\nto the shared Kafka cluster
+
+@enduml

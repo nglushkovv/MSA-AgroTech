@@ -1,0 +1,65 @@
+@startuml Main_Solution_C4
+
+title Complex Management Service — Code Level
+skinparam classAttributeIconSize 0
+hide empty members
+
+package "api" {
+  class AlertController <<RestController>> {
+    +getAlerts(farmId: UUID): AlertList
+  }
+  class CommandController <<RestController>> {
+    +createCommand(request: CommandRequest): Command
+  }
+  class FarmAccessPolicy <<Security>> {
+    +check(farmId: UUID, principal: Jwt): void
+  }
+}
+
+package "application" {
+  class FarmEventHandler <<ApplicationService>> {
+    +handle(event: FarmEvent): void
+  }
+  class EquipmentCommandHandler <<ApplicationService>> {
+    +handle(command: EquipmentCommand): UUID
+  }
+  interface IntegrationPort {
+    +publish(event: DomainEvent): void
+  }
+  interface AgentSynchronizationPort {
+    +enqueue(command: EquipmentCommand): void
+  }
+}
+
+package "domain" {
+  class Farm <<AggregateRoot>>
+  class Alert <<Entity>>
+  class EquipmentCommand <<Entity>>
+  interface FarmRepository
+  interface ProcessedEventRepository
+}
+
+package "infrastructure" {
+  class JpaFarmRepository <<Adapter>>
+  class JpaProcessedEventRepository <<Adapter>>
+  class HttpIntegrationAdapter <<Adapter>>
+  class HttpAgentSynchronizationAdapter <<Adapter>>
+  class PendingMessagePublisher <<Scheduler>>
+}
+
+AlertController --> FarmAccessPolicy
+CommandController --> FarmAccessPolicy
+CommandController --> EquipmentCommandHandler
+FarmEventHandler --> ProcessedEventRepository : prevents duplicates
+FarmEventHandler --> FarmRepository
+EquipmentCommandHandler --> FarmRepository
+Farm --> Alert
+Farm --> EquipmentCommand
+JpaFarmRepository ..|> FarmRepository
+JpaProcessedEventRepository ..|> ProcessedEventRepository
+HttpIntegrationAdapter ..|> IntegrationPort
+HttpAgentSynchronizationAdapter ..|> AgentSynchronizationPort
+PendingMessagePublisher --> IntegrationPort : events to the dedicated\nintegration service
+PendingMessagePublisher --> AgentSynchronizationPort : commands to farm agents
+
+@enduml
